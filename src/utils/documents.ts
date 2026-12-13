@@ -18,14 +18,35 @@ import mammoth from 'mammoth';
 import type { LessonDocCategory, SchoolIdentity } from '../types';
 
 function triggerDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  } catch (err) {
+    console.warn('Direct link download blocked or failed, using data URI fallback:', err);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const w = window.open(dataUrl, '_blank');
+      if (!w) {
+        // Create permanent anchor if popup blocked
+        const fallbackLink = document.createElement('a');
+        fallbackLink.href = dataUrl;
+        fallbackLink.download = fileName;
+        fallbackLink.textContent = `Klik untuk mengunduh ${fileName}`;
+        fallbackLink.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999;background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;font-family:sans-serif;font-weight:bold;box-shadow:0 4px 12px rgba(0,0,0,0.3);';
+        document.body.appendChild(fallbackLink);
+        fallbackLink.click();
+      }
+    };
+    reader.readAsDataURL(blob);
+  }
 }
 
 export function exportToExcel(
