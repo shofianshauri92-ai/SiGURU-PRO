@@ -33,7 +33,7 @@ jobs:
           java-version: 21
       - run: npm install --legacy-peer-deps
       - run: npm run build
-      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+      - run: npm install --no-save @capacitor/cli @capacitor/android
       - run: npx cap add android && npx cap sync android
       - name: Build Debug APK
         working-directory: android
@@ -52,7 +52,7 @@ jobs:
           node-version: 24
       - run: npm install --legacy-peer-deps
       - run: npm run build
-      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+      - run: npm install --no-save @capacitor/cli @capacitor/ios
       - run: npx cap add ios && npx cap sync ios
       - name: Build Unsigned iOS Archive
         working-directory: ios/App

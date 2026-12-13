@@ -97,6 +97,17 @@ function GuruAdminProApp() {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [themePopoverOpen]);
 
+  useEffect(() => {
+    const handleDownloadFeedback = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string; tone?: 'success' | 'error' | 'info' }>).detail;
+      if (detail?.message) {
+        notify(detail.message, detail.tone ?? 'success');
+      }
+    };
+    window.addEventListener('app:download-feedback', handleDownloadFeedback);
+    return () => window.removeEventListener('app:download-feedback', handleDownloadFeedback);
+  }, [notify]);
+
   if (!currentUser) {
     return (
       <AuthScreen

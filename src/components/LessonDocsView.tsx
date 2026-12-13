@@ -237,7 +237,12 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600/10 text-blue-700 dark:text-blue-300 text-xs font-semibold cursor-pointer">
                 <Upload className="w-4 h-4" />
                 <span>{fileName ? `File dipilih: ${fileName}` : 'Pilih File DOCX / PDF dari Perangkat'}</span>
-                <input type="file" accept=".docx,.pdf,.txt" onChange={handleFileUpload} className="hidden" />
+                <input
+                  type="file"
+                  accept=".docx,.pdf,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
               </label>
             </div>
             <div>

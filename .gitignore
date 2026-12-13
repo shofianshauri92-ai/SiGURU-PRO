@@ -1,7 +1,12 @@
 node_modules/
 build/
 dist/
+dev-dist/
 coverage/
+.playwright-cli/
+release/
+android/
+ios/
 .DS_Store
 *.log
 .env*

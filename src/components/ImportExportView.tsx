@@ -74,15 +74,15 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
     ],
   };
 
-  const handleDownloadTemplate = (format: 'xlsx' | 'csv') => {
+  const handleDownloadTemplate = async (format: 'xlsx' | 'csv') => {
     if (format === 'xlsx') {
-      exportToExcel(`Template_${category}`, `Template_${category}.xlsx`, templates[category]);
+      await exportToExcel(`Template_${category}`, `Template_${category}.xlsx`, templates[category]);
     } else {
-      exportToCsv(`Template_${category}.csv`, templates[category]);
+      await exportToCsv(`Template_${category}.csv`, templates[category]);
     }
   };
 
-  const handleExportData = (format: 'xlsx' | 'csv') => {
+  const handleExportData = async (format: 'xlsx' | 'csv') => {
     let rows: Array<Record<string, string | number>> = [];
     const getClassName = (id: string) => db.classes.find((c) => c.id === id)?.name ?? '';
 
@@ -144,9 +144,9 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
     }
 
     if (format === 'xlsx') {
-      exportToExcel(`Export_${category}`, `Export_${category}_${db.school.activeYear.replace('/', '-')}.xlsx`, rows);
+      await exportToExcel(`Export_${category}`, `Export_${category}_${db.school.activeYear.replace('/', '-')}.xlsx`, rows);
     } else {
-      exportToCsv(`Export_${category}_${db.school.activeYear.replace('/', '-')}.csv`, rows);
+      await exportToCsv(`Export_${category}_${db.school.activeYear.replace('/', '-')}.csv`, rows);
     }
   };
 
@@ -475,7 +475,12 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
                   {fileName ? `File dipilih: ${fileName}` : 'Pilih File .xlsx atau .csv untuk Preview & Validasi'}
                 </span>
                 <span className="text-xs text-slate-500">Data akan divalidasi dan dideteksi duplikatnya sebelum disimpan.</span>
-                <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileSelect} className="hidden" />
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
               </label>
 
               {commitMessage && (

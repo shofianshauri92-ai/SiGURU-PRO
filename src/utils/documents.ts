@@ -15,19 +15,113 @@ import {
   WidthType,
 } from 'docx';
 import mammoth from 'mammoth';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import type { LessonDocCategory, SchoolIdentity } from '../types';
 
-function triggerDownload(blob: Blob, fileName: string): void {
+export interface DownloadResult {
+  ok: boolean;
+  mode: 'native' | 'web';
+  fileName: string;
+  savedLocation?: string;
+  error?: string;
+}
+
+export interface NativeDownloadBridge {
+  isNativePlatform: () => boolean;
+  writeDocumentsFile?: (fileName: string, base64Data: string) => Promise<string>;
+  writeCacheFile: (fileName: string, base64Data: string) => Promise<string>;
+  shareFile: (options: { fileName: string; uri: string }) => Promise<void>;
+}
+
+export function sanitizeFileName(fileName: string): string {
+  const trimmed = (fileName || 'dokumen').trim();
+  const cleaned = trimmed
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || 'dokumen';
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function emitDownloadFeedback(message: string, tone: 'success' | 'error' | 'info', fileName: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent('app:download-feedback', {
+        detail: { message, tone, fileName },
+      })
+    );
+  } catch {
+    // Ignore custom event dispatch errors in restricted environments
+  }
+}
+
+function isShareCanceledError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /cancel/i.test(msg);
+}
+
+const defaultNativeBridge: NativeDownloadBridge = {
+  isNativePlatform: () => {
+    try {
+      return Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
+  },
+  writeDocumentsFile: async (fileName: string, base64Data: string) => {
+    const res = await Filesystem.writeFile({
+      path: `GURU-ADMIN-PRO/${fileName}`,
+      data: base64Data,
+      directory: Directory.Documents,
+      recursive: true,
+    });
+    return res.uri;
+  },
+  writeCacheFile: async (fileName: string, base64Data: string) => {
+    const res = await Filesystem.writeFile({
+      path: fileName,
+      data: base64Data,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+    return res.uri;
+  },
+  shareFile: async ({ fileName, uri }) => {
+    await Share.share({
+      title: fileName,
+      text: `File ${fileName} dari GURU ADMIN PRO`,
+      files: [uri],
+      dialogTitle: `Simpan atau Buka ${fileName}`,
+    });
+  },
+};
+
+function triggerWebBlobDownload(blob: Blob, safeName: string): void {
   try {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = fileName;
+    link.download = safeName;
+    link.rel = 'noopener';
     link.style.display = 'none';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (err) {
     console.warn('Direct link download blocked or failed, using data URI fallback:', err);
     const reader = new FileReader();
@@ -35,12 +129,12 @@ function triggerDownload(blob: Blob, fileName: string): void {
       const dataUrl = reader.result as string;
       const w = window.open(dataUrl, '_blank');
       if (!w) {
-        // Create permanent anchor if popup blocked
         const fallbackLink = document.createElement('a');
         fallbackLink.href = dataUrl;
-        fallbackLink.download = fileName;
-        fallbackLink.textContent = `Klik untuk mengunduh ${fileName}`;
-        fallbackLink.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999;background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;font-family:sans-serif;font-weight:bold;box-shadow:0 4px 12px rgba(0,0,0,0.3);';
+        fallbackLink.download = safeName;
+        fallbackLink.textContent = `Klik untuk mengunduh ${safeName}`;
+        fallbackLink.style.cssText =
+          'position:fixed;top:20px;right:20px;z-index:9999;background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;font-family:sans-serif;font-weight:bold;box-shadow:0 4px 12px rgba(0,0,0,0.3);';
         document.body.appendChild(fallbackLink);
         fallbackLink.click();
       }
@@ -49,16 +143,82 @@ function triggerDownload(blob: Blob, fileName: string): void {
   }
 }
 
-export function exportToExcel(
+export async function executeDownloadWithDeps(
+  blob: Blob,
+  fileName: string,
+  bridge: NativeDownloadBridge,
+  webDownloader: (b: Blob, name: string) => void = triggerWebBlobDownload
+): Promise<DownloadResult> {
+  const safeName = sanitizeFileName(fileName);
+
+  if (bridge.isNativePlatform()) {
+    try {
+      const base64Data = await blobToBase64(blob);
+      let savedLocation = '';
+
+      if (bridge.writeDocumentsFile) {
+        try {
+          await bridge.writeDocumentsFile(safeName, base64Data);
+          savedLocation = `Documents/GURU-ADMIN-PRO/${safeName}`;
+        } catch {
+          // Android 10 or restricted storage may disallow public Documents write; Cache + Share still works
+        }
+      }
+
+      const cacheUri = await bridge.writeCacheFile(safeName, base64Data);
+      try {
+        await bridge.shareFile({ fileName: safeName, uri: cacheUri });
+      } catch (shareErr) {
+        if (!isShareCanceledError(shareErr) && !savedLocation) {
+          throw shareErr;
+        }
+      }
+
+      const msg = savedLocation
+        ? `File tersimpan di ${savedLocation}`
+        : `File ${safeName} siap dibuka atau disimpan.`;
+      emitDownloadFeedback(msg, 'success', safeName);
+      return {
+        ok: true,
+        mode: 'native',
+        fileName: safeName,
+        savedLocation: savedLocation || cacheUri,
+      };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Gagal menyimpan file di perangkat.';
+      emitDownloadFeedback(`Gagal mengunduh ${safeName}: ${errorMsg}`, 'error', safeName);
+      return {
+        ok: false,
+        mode: 'native',
+        fileName: safeName,
+        error: errorMsg,
+      };
+    }
+  }
+
+  webDownloader(blob, safeName);
+  emitDownloadFeedback(`File ${safeName} berhasil diunduh.`, 'success', safeName);
+  return {
+    ok: true,
+    mode: 'web',
+    fileName: safeName,
+  };
+}
+
+export async function downloadBlob(blob: Blob, fileName: string): Promise<DownloadResult> {
+  return executeDownloadWithDeps(blob, fileName, defaultNativeBridge);
+}
+
+export async function exportToExcel(
   sheetName: string,
   fileName: string,
   rows: Array<Record<string, string | number>>
-): void {
+): Promise<DownloadResult> {
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
   const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  triggerDownload(
+  return downloadBlob(
     new Blob([buffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
@@ -66,10 +226,13 @@ export function exportToExcel(
   );
 }
 
-export function exportToCsv(fileName: string, rows: Array<Record<string, string | number>>): void {
+export async function exportToCsv(
+  fileName: string,
+  rows: Array<Record<string, string | number>>
+): Promise<DownloadResult> {
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const csv = '\uFEFF' + XLSX.utils.sheet_to_csv(worksheet);
-  triggerDownload(
+  return downloadBlob(
     new Blob([csv], { type: 'text/csv;charset=utf-8;' }),
     fileName.endsWith('.csv') ? fileName : `${fileName}.csv`
   );
@@ -109,14 +272,15 @@ export async function exportOfficialPdf(options: {
   rows: Array<Array<string | number>>;
   fileName: string;
   preparedBy?: string;
-}): Promise<void> {
+}): Promise<DownloadResult> {
   const doc = new jsPDF({ orientation: options.headers.length > 7 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
   const logoData = await imageUrlToDataUrl(options.school.logoUrl);
   if (logoData) {
     try {
-      doc.addImage(logoData, 'JPEG', 14, 10, 20, 20);
+      const imgType = logoData.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(logoData, imgType, 14, 10, 20, 20);
     } catch {
       // Fallback safely if custom uploaded image format differs
     }
@@ -180,7 +344,9 @@ export async function exportOfficialPdf(options: {
   doc.setFont('helvetica', 'normal');
   doc.text(`NIP. ${options.school.principalNip || '-'}`, 20, sigY + 29);
 
-  doc.save(options.fileName.endsWith('.pdf') ? options.fileName : `${options.fileName}.pdf`);
+  const pdfFileName = options.fileName.endsWith('.pdf') ? options.fileName : `${options.fileName}.pdf`;
+  const pdfBlob = doc.output('blob');
+  return downloadBlob(pdfBlob, pdfFileName);
 }
 
 export async function exportWordDocument(options: {
@@ -191,7 +357,7 @@ export async function exportWordDocument(options: {
   rows?: Array<Array<string | number>>;
   paragraphs?: string[];
   fileName: string;
-}): Promise<void> {
+}): Promise<DownloadResult> {
   const children: Array<Paragraph | Table> = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -296,7 +462,7 @@ export async function exportWordDocument(options: {
 
   const doc = new Document({ sections: [{ children }] });
   const blob = await Packer.toBlob(doc);
-  triggerDownload(blob, options.fileName.endsWith('.docx') ? options.fileName : `${options.fileName}.docx`);
+  return downloadBlob(blob, options.fileName.endsWith('.docx') ? options.fileName : `${options.fileName}.docx`);
 }
 
 export async function parseDocxFile(file: File): Promise<{ html: string; text: string }> {
@@ -313,9 +479,9 @@ export async function downloadLessonDocTemplate(params: {
   school: SchoolIdentity;
   subject: string;
   teacherName: string;
-}): Promise<void> {
+}): Promise<DownloadResult> {
   const { category, school, subject, teacherName } = params;
-  await exportWordDocument({
+  return exportWordDocument({
     school,
     title: `TEMPLATE ${category.toUpperCase()}`,
     subtitle: `Mata Pelajaran: ${subject} · Tahun Pelajaran ${school.activeYear} · Semester ${school.activeSemester}`,

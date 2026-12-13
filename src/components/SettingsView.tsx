@@ -22,6 +22,7 @@ import {
 import type { AppDatabase, AppThemeId, SyncConflict, UserAccount } from '../types';
 import { generateSalt, hashPassword, verifyUserPassword } from '../utils/auth';
 import { NATIVE_BUILD_TARGETS } from '../utils/platform';
+import { downloadBlob } from '../utils/documents';
 import { APP_THEMES, getAppTheme } from '../utils/themes';
 import { GitHubIntegrationCard } from './GitHubIntegrationCard';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -106,14 +107,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setPassMsg('Password Anda berhasil diperbarui.');
   };
 
-  const handleBackupDownload = () => {
+  const handleBackupDownload = async () => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Backup_GURU_ADMIN_PRO_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await downloadBlob(blob, `Backup_GURU_ADMIN_PRO_${new Date().toISOString().slice(0, 10)}.json`);
   };
 
   const handleRestoreUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -315,7 +311,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <label className="px-3.5 py-2 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Restore JSON</span>
-                <input type="file" accept=".json" onChange={handleRestoreUpload} className="hidden" />
+                <input type="file" accept=".json,application/json" onChange={handleRestoreUpload} className="hidden" />
               </label>
               {currentUser.role === 'admin' && (
                 <button type="button" onClick={onResetSeed} className="px-3.5 py-2 rounded-xl bg-red-500/10 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5">
